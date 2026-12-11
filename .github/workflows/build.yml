@@ -11,16 +11,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The project is uploaded to the repo root as ONE zip named exactly LoanApp-Final-Upload.zip
-      - name: Unpack project zip
+      # The project is uploaded to the repo root as ONE zip named exactly LoanApp-Final-Upload.zip.
+      # Old project files are removed first so the previous app can never mix with the new one.
+      - name: Replace old project with the zip contents
         if: hashFiles('LoanApp-Final-Upload.zip') != ''
-        run: unzip -o LoanApp-Final-Upload.zip
+        run: |
+          rm -rf app gradle build.gradle build.gradle.kts settings.gradle settings.gradle.kts gradle.properties
+          unzip -o LoanApp-Final-Upload.zip
+          rm -f app/build.gradle
 
       - name: Check project files
         run: |
           set -e
-          test -f app/build.gradle || { echo "app/build.gradle not found. Upload LoanApp-Final-Upload.zip (exact name, not extracted) to the repo root."; exit 1; }
-          test -s app/src/main/assets/index.html || { echo "index.html missing"; exit 1; }
+          test -f app/build.gradle.kts || { echo "app/build.gradle.kts not found. Upload LoanApp-Final-Upload.zip (exact name, not extracted) to the repo root."; exit 1; }
+          test -d app/src/main/java/lk/society/manager || { echo "Kotlin sources missing"; exit 1; }
           echo "Project files OK"
 
       - uses: actions/setup-java@v4
@@ -28,9 +32,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # Android Gradle Plugin 8.7.3 needs Gradle 8.9 or newer
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: '8.10.2'
 
       # Optional: with the KEYSTORE_B64 secret the APK is release-signed with your permanent key (alias mymoney).
       # Without it a debug-signed APK is built so the first test build never fails.
@@ -51,10 +56,15 @@ jobs:
             echo "KEYSTORE_B64 not set - building a debug-signed APK"
           fi
 
+      # Firebase cloud backup is optional. Without these secrets the app still builds and works offline.
       - name: Build APK
         env:
           KS_PASS: ${{ secrets.KS_PASS }}
           APP_NAME: ${{ vars.APP_NAME }}
+          ORG_GRADLE_PROJECT_FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          ORG_GRADLE_PROJECT_FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          ORG_GRADLE_PROJECT_FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          ORG_GRADLE_PROJECT_FIREBASE_STORAGE_BUCKET: ${{ secrets.FIREBASE_STORAGE_BUCKET }}
         run: |
           if [ "$SIGNED" = "1" ]; then
             gradle :app:assembleRelease --no-daemon --stacktrace
